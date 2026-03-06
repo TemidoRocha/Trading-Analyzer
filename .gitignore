@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Byte-compiled / optimized / DLL files
+*.egg-info/
+.dist-info/
+*.whl
+
+# Distribution / packaging
+.Python
+env/
+venv/
+env.bak/
+venv.bak/
+
+# Test and coverage reports
+htmlcov/
+.tox/
+coverage.xml
+*.cover
+*.py,cover
+*.log
+
+# Virtual environment
+.env
+.env.local
+.env.test
+.env.production
