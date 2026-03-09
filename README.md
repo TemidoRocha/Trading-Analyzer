@@ -1,509 +1,185 @@
-"""
-Trading Analyzer - Professional Stock Analysis Tool
-Features: MA Golden Cross, RSI, MACD, Bollinger Bands, Volume Analysis, Confidence Scoring
-"""
+# Trading Analyzer 📈
 
-import yfinance as yf
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
+Professional stock technical analysis tool with advanced indicators and intelligent confidence scoring.
 
+## Features
 
-class TradingAnalyzer:
-    def __init__(self, ticker: str, period: str = "6mo"):
-        """
-        Initialize the Trading Analyzer
-        
-        Args:
-            ticker: Stock ticker symbol (e.g., 'AAPL', 'MSFT')
-            period: Historical data period (default: 6mo)
-        """
-        self.ticker = ticker.upper()
-        self.period = period
-        self.data = None
-        self.analysis = {}
-        
-    def fetch_data(self):
-        """Fetch historical stock data"""
-        try:
-            stock = yf.Ticker(self.ticker)
-            self.data = stock.history(period=self.period)
-            
-            if self.data.empty:
-                raise ValueError(f"No data found for ticker: {self.ticker}")
-                
-            print(f"✓ Successfully fetched {len(self.data)} days of data for {self.ticker}")
-            return True
-        except Exception as e:
-            print(f"✗ Error fetching data: {e}")
-            return False
+✨ **5 Powerful Technical Indicators:**
+
+1. **MA50/MA200 Golden Cross Detection** - Identifies major trend changes
+2. **RSI (Relative Strength Index)** - Measures momentum and overbought/oversold conditions
+3. **MACD (Moving Average Convergence Divergence)** - Detects trend direction and momentum
+4. **Bollinger Bands** - Analyzes volatility and price extremes
+5. **Volume Trend Analysis** - Confirms price movements with volume data
+
+🎯 **Intelligent Confidence Scoring (0-100)** - Weighted analysis of all indicators
+
+📊 **Professional Analysis Reports** - Clear, detailed technical analysis reports
+
+💹 **Interactive Ticker Selection** - Easily change and analyze different stocks
+
+## Installation
+
+1. **Clone or download this repository**
+
+2. **Install required packages:**
+```bash
+pip install -r requirements.txt
+```
+
+## Usage
+
+### Basic Usage
+
+Run the analyzer:
+```bash
+python trading_analyzer.py
+```
+
+Then enter any stock ticker symbol when prompted:
+```
+Enter stock ticker (e.g., AAPL, MSFT, TSLA): AAPL
+```
+
+### Advanced Usage
+
+You can also use the analyzer as a module in your own scripts:
+
+```python
+from trading_analyzer import TradingAnalyzer
+
+# Create analyzer instance
+analyzer = TradingAnalyzer(ticker="AAPL", period="6mo")
+
+# Run analysis
+if analyzer.run_analysis():
+    # Generate report
+    analyzer.generate_report()
     
-    def calculate_moving_averages(self):
-        """Calculate MA50 and MA200"""
-        self.data['MA50'] = self.data['Close'].rolling(window=50).mean()
-        self.data['MA200'] = self.data['Close'].rolling(window=200).mean()
-    
-    def detect_golden_cross(self):
-        """Detect MA50/MA200 Golden Cross or Death Cross"""
-        current_price = self.data['Close'].iloc[-1]
-        
-        if len(self.data) < 200:
-            current_ma50 = self.data['MA50'].iloc[-1] if len(self.data) >= 50 else current_price
-            self.analysis['golden_cross'] = {
-                'status': 'INSUFFICIENT_DATA',
-                'signal': 'NEUTRAL',
-                'score': 50,
-                'message': 'Not enough data for 200-day MA',
-                'ma50': round(current_ma50, 2) if len(self.data) >= 50 else 'N/A',
-                'ma200': 'N/A',
-                'current_price': round(current_price, 2)
-            }
-            return
-        
-        current_ma50 = self.data['MA50'].iloc[-1]
-        current_ma200 = self.data['MA200'].iloc[-1]
-        prev_ma50 = self.data['MA50'].iloc[-2]
-        prev_ma200 = self.data['MA200'].iloc[-2]
-        
-        # Golden Cross: MA50 crosses above MA200
-        if prev_ma50 <= prev_ma200 and current_ma50 > current_ma200:
-            signal = 'GOLDEN_CROSS'
-            score = 95
-            message = '🌟 GOLDEN CROSS DETECTED! Strong bullish signal'
-        # Death Cross: MA50 crosses below MA200
-        elif prev_ma50 >= prev_ma200 and current_ma50 < current_ma200:
-            signal = 'DEATH_CROSS'
-            score = 5
-            message = '⚠️ DEATH CROSS DETECTED! Strong bearish signal'
-        # Bullish position (MA50 > MA200)
-        elif current_ma50 > current_ma200:
-            signal = 'BULLISH'
-            score = 70
-            message = 'MA50 above MA200 - Bullish trend'
-        # Bearish position (MA50 < MA200)
-        else:
-            signal = 'BEARISH'
-            score = 30
-            message = 'MA50 below MA200 - Bearish trend'
-        
-        self.analysis['golden_cross'] = {
-            'status': signal,
-            'signal': signal,
-            'score': score,
-            'message': message,
-            'ma50': round(current_ma50, 2),
-            'ma200': round(current_ma200, 2),
-            'current_price': round(self.data['Close'].iloc[-1], 2)
-        }
-    
-    def calculate_rsi(self, period: int = 14):
-        """Calculate Relative Strength Index (RSI)"""
-        delta = self.data['Close'].diff()
-        gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
-        loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
-        
-        rs = gain / loss
-        rsi = 100 - (100 / (1 + rs))
-        self.data['RSI'] = rsi
-        
-        current_rsi = rsi.iloc[-1]
-        
-        # RSI Interpretation
-        if current_rsi >= 70:
-            signal = 'OVERBOUGHT'
-            score = 20
-            message = f'RSI {current_rsi:.1f} - Overbought (potential reversal)'
-        elif current_rsi <= 30:
-            signal = 'OVERSOLD'
-            score = 80
-            message = f'RSI {current_rsi:.1f} - Oversold (potential bounce)'
-        elif current_rsi >= 50:
-            signal = 'BULLISH'
-            score = 60 + (current_rsi - 50) * 0.5
-            message = f'RSI {current_rsi:.1f} - Bullish momentum'
-        else:
-            signal = 'BEARISH'
-            score = 60 - (50 - current_rsi) * 0.5
-            message = f'RSI {current_rsi:.1f} - Bearish momentum'
-        
-        self.analysis['rsi'] = {
-            'value': round(current_rsi, 2),
-            'signal': signal,
-            'score': round(score, 1),
-            'message': message
-        }
-    
-    def calculate_macd(self):
-        """Calculate MACD (Moving Average Convergence Divergence)"""
-        exp1 = self.data['Close'].ewm(span=12, adjust=False).mean()
-        exp2 = self.data['Close'].ewm(span=26, adjust=False).mean()
-        
-        macd = exp1 - exp2
-        signal_line = macd.ewm(span=9, adjust=False).mean()
-        histogram = macd - signal_line
-        
-        self.data['MACD'] = macd
-        self.data['MACD_Signal'] = signal_line
-        self.data['MACD_Histogram'] = histogram
-        
-        current_macd = macd.iloc[-1]
-        current_signal = signal_line.iloc[-1]
-        current_hist = histogram.iloc[-1]
-        prev_hist = histogram.iloc[-2]
-        
-        # MACD Interpretation
-        if prev_hist <= 0 and current_hist > 0:
-            signal = 'BULLISH_CROSSOVER'
-            score = 85
-            message = '📈 MACD Bullish Crossover - Strong buy signal'
-        elif prev_hist >= 0 and current_hist < 0:
-            signal = 'BEARISH_CROSSOVER'
-            score = 15
-            message = '📉 MACD Bearish Crossover - Strong sell signal'
-        elif current_macd > current_signal and current_hist > 0:
-            signal = 'BULLISH'
-            score = 70
-            message = 'MACD above signal line - Bullish'
-        elif current_macd < current_signal and current_hist < 0:
-            signal = 'BEARISH'
-            score = 30
-            message = 'MACD below signal line - Bearish'
-        else:
-            signal = 'NEUTRAL'
-            score = 50
-            message = 'MACD neutral'
-        
-        self.analysis['macd'] = {
-            'macd': round(current_macd, 3),
-            'signal_line': round(current_signal, 3),
-            'histogram': round(current_hist, 3),
-            'signal': signal,
-            'score': score,
-            'message': message
-        }
-    
-    def calculate_bollinger_bands(self, period: int = 20, std_dev: int = 2):
-        """Calculate Bollinger Bands"""
-        sma = self.data['Close'].rolling(window=period).mean()
-        std = self.data['Close'].rolling(window=period).std()
-        
-        upper_band = sma + (std * std_dev)
-        lower_band = sma - (std * std_dev)
-        
-        self.data['BB_Upper'] = upper_band
-        self.data['BB_Middle'] = sma
-        self.data['BB_Lower'] = lower_band
-        
-        current_price = self.data['Close'].iloc[-1]
-        current_upper = upper_band.iloc[-1]
-        current_lower = lower_band.iloc[-1]
-        current_middle = sma.iloc[-1]
-        
-        # Calculate position within bands (0-100)
-        band_position = ((current_price - current_lower) / (current_upper - current_lower)) * 100
-        
-        # Bollinger Bands Interpretation
-        if current_price >= current_upper:
-            signal = 'OVERBOUGHT'
-            score = 25
-            message = f'Price at upper band ({band_position:.1f}%) - Overbought'
-        elif current_price <= current_lower:
-            signal = 'OVERSOLD'
-            score = 75
-            message = f'Price at lower band ({band_position:.1f}%) - Oversold'
-        elif band_position > 70:
-            signal = 'APPROACHING_RESISTANCE'
-            score = 40
-            message = f'Price near upper band ({band_position:.1f}%) - Approaching resistance'
-        elif band_position < 30:
-            signal = 'APPROACHING_SUPPORT'
-            score = 60
-            message = f'Price near lower band ({band_position:.1f}%) - Approaching support'
-        else:
-            signal = 'NEUTRAL'
-            score = 50
-            message = f'Price at {band_position:.1f}% of band range - Neutral'
-        
-        self.analysis['bollinger_bands'] = {
-            'current_price': round(current_price, 2),
-            'upper_band': round(current_upper, 2),
-            'middle_band': round(current_middle, 2),
-            'lower_band': round(current_lower, 2),
-            'band_position': round(band_position, 1),
-            'signal': signal,
-            'score': round(score, 1),
-            'message': message
-        }
-    
-    def analyze_volume_trend(self):
-        """Analyze volume trends"""
-        # Calculate average volumes
-        avg_volume_20 = self.data['Volume'].rolling(window=20).mean()
-        avg_volume_50 = self.data['Volume'].rolling(window=50).mean()
-        
-        current_volume = self.data['Volume'].iloc[-1]
-        avg_volume_20_current = avg_volume_20.iloc[-1]
-        avg_volume_50_current = avg_volume_50.iloc[-1]
-        
-        # Volume ratio
-        volume_ratio_20 = (current_volume / avg_volume_20_current) if avg_volume_20_current > 0 else 1
-        volume_ratio_50 = (current_volume / avg_volume_50_current) if avg_volume_50_current > 0 else 1
-        
-        # Price change
-        price_change = self.data['Close'].iloc[-1] - self.data['Close'].iloc[-2]
-        price_change_pct = (price_change / self.data['Close'].iloc[-2]) * 100
-        
-        # Volume Trend Interpretation
-        if volume_ratio_20 > 2.0 and price_change > 0:
-            signal = 'HIGH_VOLUME_RALLY'
-            score = 85
-            message = f'High volume rally ({volume_ratio_20:.1f}x avg) - Strong bullish'
-        elif volume_ratio_20 > 2.0 and price_change < 0:
-            signal = 'HIGH_VOLUME_SELLOFF'
-            score = 15
-            message = f'High volume selloff ({volume_ratio_20:.1f}x avg) - Strong bearish'
-        elif volume_ratio_20 > 1.5:
-            signal = 'ABOVE_AVERAGE'
-            score = 65 if price_change > 0 else 35
-            message = f'Above average volume ({volume_ratio_20:.1f}x) - Increased interest'
-        elif volume_ratio_20 < 0.5:
-            signal = 'LOW_VOLUME'
-            score = 50
-            message = f'Low volume ({volume_ratio_20:.1f}x avg) - Weak conviction'
-        else:
-            signal = 'NORMAL'
-            score = 55 if price_change > 0 else 45
-            message = f'Normal volume ({volume_ratio_20:.1f}x avg)'
-        
-        self.analysis['volume'] = {
-            'current_volume': int(current_volume),
-            'avg_volume_20d': int(avg_volume_20_current),
-            'avg_volume_50d': int(avg_volume_50_current),
-            'volume_ratio': round(volume_ratio_20, 2),
-            'price_change_pct': round(price_change_pct, 2),
-            'signal': signal,
-            'score': round(score, 1),
-            'message': message
-        }
-    
-    def calculate_confidence_score(self):
-        """Calculate overall confidence score (0-100) based on all 5 indicators"""
-        scores = []
-        weights = []
-        
-        # Extract scores from each indicator
-        if 'golden_cross' in self.analysis:
-            scores.append(self.analysis['golden_cross']['score'])
-            weights.append(1.2)  # Higher weight for trend
-        
-        if 'rsi' in self.analysis:
-            scores.append(self.analysis['rsi']['score'])
-            weights.append(0.9)
-        
-        if 'macd' in self.analysis:
-            scores.append(self.analysis['macd']['score'])
-            weights.append(1.1)  # Higher weight for momentum
-        
-        if 'bollinger_bands' in self.analysis:
-            scores.append(self.analysis['bollinger_bands']['score'])
-            weights.append(0.8)
-        
-        if 'volume' in self.analysis:
-            scores.append(self.analysis['volume']['score'])
-            weights.append(1.0)
-        
-        # Calculate weighted average
-        if scores:
-            weighted_score = sum(s * w for s, w in zip(scores, weights)) / sum(weights)
-        else:
-            weighted_score = 50
-        
-        # Determine overall signal
-        if weighted_score >= 75:
-            overall_signal = 'STRONG_BUY'
-            recommendation = '🟢 STRONG BUY - Multiple bullish indicators aligned'
-        elif weighted_score >= 60:
-            overall_signal = 'BUY'
-            recommendation = '🟢 BUY - Bullish trend with good momentum'
-        elif weighted_score >= 45:
-            overall_signal = 'NEUTRAL'
-            recommendation = '🟡 NEUTRAL - Mixed signals, wait for clearer trend'
-        elif weighted_score >= 30:
-            overall_signal = 'SELL'
-            recommendation = '🔴 SELL - Bearish trend developing'
-        else:
-            overall_signal = 'STRONG_SELL'
-            recommendation = '🔴 STRONG SELL - Multiple bearish indicators aligned'
-        
-        self.analysis['confidence'] = {
-            'score': round(weighted_score, 1),
-            'signal': overall_signal,
-            'recommendation': recommendation,
-            'indicator_scores': {
-                'Golden Cross': self.analysis.get('golden_cross', {}).get('score', 'N/A'),
-                'RSI': self.analysis.get('rsi', {}).get('score', 'N/A'),
-                'MACD': self.analysis.get('macd', {}).get('score', 'N/A'),
-                'Bollinger Bands': self.analysis.get('bollinger_bands', {}).get('score', 'N/A'),
-                'Volume': self.analysis.get('volume', {}).get('score', 'N/A')
-            }
-        }
-    
-    def run_analysis(self):
-        """Run complete technical analysis"""
-        print(f"\n{'='*60}")
-        print(f"   TRADING ANALYZER - {self.ticker}")
-        print(f"{'='*60}\n")
-        
-        if not self.fetch_data():
-            return False
-        
-        print("\n🔄 Running technical analysis...\n")
-        
-        # Calculate all indicators
-        self.calculate_moving_averages()
-        self.detect_golden_cross()
-        self.calculate_rsi()
-        self.calculate_macd()
-        self.calculate_bollinger_bands()
-        self.analyze_volume_trend()
-        self.calculate_confidence_score()
-        
-        return True
-    
-    def generate_report(self):
-        """Generate professional analysis report"""
-        if not self.analysis:
-            print("No analysis data available. Run analysis first.")
-            return
-        
-        report = f"""
-{'='*60}
+    # Access individual indicators
+    print(f"Confidence Score: {analyzer.analysis['confidence']['score']}")
+    print(f"RSI Value: {analyzer.analysis['rsi']['value']}")
+```
+
+## Indicator Details
+
+### 1. Golden Cross (MA50/MA200)
+- **Score: 95** - Golden Cross detected (MA50 crosses above MA200)
+- **Score: 70** - Bullish (MA50 > MA200)
+- **Score: 30** - Bearish (MA50 < MA200)
+- **Score: 5** - Death Cross detected (MA50 crosses below MA200)
+
+### 2. RSI (14-period)
+- **≥70** - Overbought (potential reversal)
+- **≤30** - Oversold (potential bounce)
+- **50-70** - Bullish momentum
+- **30-50** - Bearish momentum
+
+### 3. MACD
+- **Bullish Crossover** - MACD crosses above signal line
+- **Bearish Crossover** - MACD crosses below signal line
+- **Above Signal** - Bullish trend continuation
+- **Below Signal** - Bearish trend continuation
+
+### 4. Bollinger Bands
+- **At Upper Band** - Overbought conditions
+- **At Lower Band** - Oversold conditions
+- **Within Bands** - Normal price action
+
+### 5. Volume Analysis
+- **High Volume Rally** - Strong buying pressure (2x+ average volume)
+- **High Volume Selloff** - Strong selling pressure
+- **Above Average** - Increased market interest
+- **Below Average** - Weak conviction
+
+## Example Output
+
+```
+============================================================
    PROFESSIONAL TECHNICAL ANALYSIS REPORT
-{'='*60}
+============================================================
 
-Ticker: {self.ticker}
-Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
-Period: {self.period}
-Current Price: ${self.data['Close'].iloc[-1]:.2f}
+Ticker: AAPL
+Date: 2026-03-06 10:30:00
+Period: 6mo
+Current Price: $175.43
 
-{'='*60}
+============================================================
    OVERALL CONFIDENCE SCORE
-{'='*60}
+============================================================
 
-Confidence Score: {self.analysis['confidence']['score']}/100
-Signal: {self.analysis['confidence']['signal']}
-{self.analysis['confidence']['recommendation']}
+Confidence Score: 72.5/100
+Signal: STRONG_BUY
+🟢 STRONG BUY - Multiple bullish indicators aligned
 
 Individual Indicator Scores:
-"""
-        for indicator, score in self.analysis['confidence']['indicator_scores'].items():
-            report += f"  • {indicator}: {score}\n"
-        
-        report += f"""
-{'='*60}
-   DETAILED INDICATOR ANALYSIS
-{'='*60}
+  • Golden Cross: 70
+  • RSI: 65.5
+  • MACD: 85
+  • Bollinger Bands: 50.0
+  • Volume: 75.0
 
-1. MOVING AVERAGE ANALYSIS (MA50/MA200)
-   {'-'*56}
-   {self.analysis['golden_cross']['message']}
-   
-   Current Price: ${self.analysis['golden_cross']['current_price']}
-   MA50:  {self.analysis['golden_cross']['ma50'] if isinstance(self.analysis['golden_cross']['ma50'], str) else f"${self.analysis['golden_cross']['ma50']}"}
-   MA200: {self.analysis['golden_cross']['ma200'] if isinstance(self.analysis['golden_cross']['ma200'], str) else f"${self.analysis['golden_cross']['ma200']}"}
-   Score: {self.analysis['golden_cross']['score']}/100
+...
+```
 
-2. RSI (RELATIVE STRENGTH INDEX)
-   {'-'*56}
-   {self.analysis['rsi']['message']}
-   
-   RSI Value: {self.analysis['rsi']['value']}
-   Signal: {self.analysis['rsi']['signal']}
-   Score: {self.analysis['rsi']['score']}/100
+## Confidence Score Interpretation
 
-3. MACD (MOVING AVERAGE CONVERGENCE DIVERGENCE)
-   {'-'*56}
-   {self.analysis['macd']['message']}
-   
-   MACD: {self.analysis['macd']['macd']}
-   Signal Line: {self.analysis['macd']['signal_line']}
-   Histogram: {self.analysis['macd']['histogram']}
-   Score: {self.analysis['macd']['score']}/100
+- **75-100** 🟢 **STRONG BUY** - Multiple bullish indicators aligned
+- **60-74** 🟢 **BUY** - Bullish trend with good momentum
+- **45-59** 🟡 **NEUTRAL** - Mixed signals, wait for clearer trend
+- **30-44** 🔴 **SELL** - Bearish trend developing
+- **0-29** 🔴 **STRONG SELL** - Multiple bearish indicators aligned
 
-4. BOLLINGER BANDS
-   {'-'*56}
-   {self.analysis['bollinger_bands']['message']}
-   
-   Current Price: ${self.analysis['bollinger_bands']['current_price']}
-   Upper Band: ${self.analysis['bollinger_bands']['upper_band']}
-   Middle Band: ${self.analysis['bollinger_bands']['middle_band']}
-   Lower Band: ${self.analysis['bollinger_bands']['lower_band']}
-   Position: {self.analysis['bollinger_bands']['band_position']}%
-   Score: {self.analysis['bollinger_bands']['score']}/100
+## Requirements
 
-5. VOLUME TREND ANALYSIS
-   {'-'*56}
-   {self.analysis['volume']['message']}
-   
-   Current Volume: {self.analysis['volume']['current_volume']:,}
-   20-Day Avg: {self.analysis['volume']['avg_volume_20d']:,}
-   Volume Ratio: {self.analysis['volume']['volume_ratio']}x
-   Price Change: {self.analysis['volume']['price_change_pct']:+.2f}%
-   Score: {self.analysis['volume']['score']}/100
+- Python 3.7+
+- yfinance (for real-time stock data)
+- pandas (for data analysis)
+- numpy (for calculations)
 
-{'='*60}
-   RISK DISCLAIMER
-{'='*60}
+## Customization
 
-This analysis is for educational purposes only and should not
-be considered financial advice. Always do your own research and
-consult with a qualified financial advisor before making any
-investment decisions.
+You can customize the analysis parameters:
 
-{'='*60}
-"""
-        print(report)
-        return report
+```python
+# Change data period
+analyzer = TradingAnalyzer(ticker="AAPL", period="1y")  # 1 year of data
 
+# The following parameters are customizable in the code:
+# - RSI period (default: 14)
+# - MACD periods (default: 12, 26, 9)
+# - Bollinger Bands period and std dev (default: 20, 2)
+# - Volume comparison periods (default: 20, 50)
+```
 
-def main():
-    """Main function to run the trading analyzer"""
-    print("\n" + "="*60)
-    print("   WELCOME TO TRADING ANALYZER")
-    print("="*60)
-    print("\nProfessional Stock Technical Analysis Tool")
-    print("Features: MA Golden Cross, RSI, MACD, Bollinger Bands, Volume Analysis")
-    print("\n" + "="*60 + "\n")
-    
-    while True:
-        ticker = input("Enter stock ticker (e.g., AAPL, MSFT, TSLA) or 'quit' to exit: ").strip()
-        
-        if ticker.lower() in ['quit', 'exit', 'q']:
-            print("\nThank you for using Trading Analyzer! 👋\n")
-            break
-        
-        if not ticker:
-            print("⚠️  Please enter a valid ticker symbol.\n")
-            continue
-        
-        # Create analyzer instance
-        analyzer = TradingAnalyzer(ticker=ticker, period="6mo")
-        
-        # Run analysis
-        if analyzer.run_analysis():
-            # Generate and display report
-            analyzer.generate_report()
-            
-            # Ask if user wants to analyze another stock
-            print("\n" + "="*60 + "\n")
-            continue_prompt = input("Analyze another stock? (y/n): ").strip().lower()
-            if continue_prompt not in ['y', 'yes']:
-                print("\nThank you for using Trading Analyzer! 👋\n")
-                break
-            print()
-        else:
-            print("\n⚠️  Analysis failed. Please try another ticker.\n")
+## Limitations & Disclaimer
 
+⚠️ **IMPORTANT**: This tool is for **educational purposes only** and should **NOT** be considered financial advice.
 
-if __name__ == "__main__":
-    main()
+- Past performance does not guarantee future results
+- Technical analysis is just one aspect of stock evaluation
+- Always do your own research (DYOR)
+- Consult with a qualified financial advisor before making investment decisions
+- The creators are not responsible for any trading losses
+
+## Supported Tickers
+
+Any ticker available on Yahoo Finance:
+- US Stocks: AAPL, MSFT, GOOGL, TSLA, AMZN, etc.
+- International Stocks: Check Yahoo Finance for ticker format
+- ETFs: SPY, QQQ, VOO, etc.
+- Crypto: BTC-USD, ETH-USD, etc.
+
+## License
+
+This project is open source and available for educational use.
+
+## Contributing
+
+Contributions are welcome! Feel free to submit issues or pull requests.
+
+---
+
+**Happy Trading! 📊💰**
+
+*Remember: Trade responsibly and never invest more than you can afford to lose.*
