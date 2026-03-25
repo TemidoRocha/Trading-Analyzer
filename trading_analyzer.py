@@ -8,6 +8,7 @@ import pandas as pd
 import numpy as np
 import json
 import os
+from copy import deepcopy
 from datetime import datetime, timedelta
 
 
@@ -25,27 +26,129 @@ class TradingAnalyzer:
         self.period = period
         self.data_file = data_file
         self.data = None
+        self.datasets = {}
         self.analysis = {}
+        self.timeframe_analysis = {}
+        self.timeframe_comparison = {}
         
     def fetch_data(self):
         """Fetch or load historical stock data"""
         # Try loading from JSON if file is provided
         if self.data_file:
-            return self.load_from_json()
+            loaded = self.load_from_json()
+            if loaded and self.data is not None and not self.data.empty:
+                self.datasets = {'custom': self.data.copy()}
+            return loaded
         
         # Otherwise fetch from yfinance
         try:
             stock = yf.Ticker(self.ticker)
-            self.data = stock.history(period=self.period)
-            
-            if self.data.empty:
+            data_5y = stock.history(period="5y")
+
+            if data_5y.empty:
                 raise ValueError(f"No data found for ticker: {self.ticker}")
-                
-            print(f"✓ Successfully fetched {len(self.data)} days of data for {self.ticker}")
+
+            # Keep only rows with complete core OHLCV values.
+            data_5y = data_5y[['Open', 'High', 'Low', 'Close', 'Volume']].dropna()
+
+            if data_5y.empty:
+                raise ValueError(f"No valid OHLCV data found for ticker: {self.ticker}")
+
+            end_date = data_5y.index.max()
+            one_year_cutoff = end_date - pd.DateOffset(years=1)
+            data_1y = data_5y[data_5y.index >= one_year_cutoff].copy()
+
+            # Fallback in case the index is irregular and date filtering returns too few rows.
+            if len(data_1y) < 120:
+                data_1y = data_5y.tail(252).copy()
+
+            self.datasets = {
+                '1y': data_1y,
+                '5y': data_5y
+            }
+            self.data = data_5y
+
+            print(f"✓ Successfully fetched data for {self.ticker}")
+            print(f"  1Y bars: {len(data_1y)}")
+            print(f"  5Y bars: {len(data_5y)}")
             return True
         except Exception as e:
             print(f"✗ Error fetching data: {e}")
             return False
+
+    def run_indicator_suite(self):
+        """Run all technical indicators on self.data and write results into self.analysis"""
+        self.calculate_moving_averages()
+        self.detect_golden_cross()
+        self.calculate_rsi()
+        self.calculate_macd()
+        self.calculate_bollinger_bands()
+        self.analyze_volume_trend()
+        self.calculate_confidence_score()
+
+    def compare_timeframes(self):
+        """Compare 1Y and 5Y analyses to detect alignment/divergence."""
+        if '1y' not in self.timeframe_analysis or '5y' not in self.timeframe_analysis:
+            self.timeframe_comparison = {}
+            return
+
+        short_term = self.timeframe_analysis['1y']
+        long_term = self.timeframe_analysis['5y']
+
+        short_score = short_term.get('confidence', {}).get('score', 50)
+        long_score = long_term.get('confidence', {}).get('score', 50)
+        score_delta = round(short_score - long_score, 1)
+
+        short_trend = short_term.get('golden_cross', {}).get('signal', 'NEUTRAL')
+        long_trend = long_term.get('golden_cross', {}).get('signal', 'NEUTRAL')
+
+        bullish_set = {'GOLDEN_CROSS', 'BULLISH'}
+        bearish_set = {'DEATH_CROSS', 'BEARISH'}
+
+        if short_trend in bullish_set and long_trend in bullish_set:
+            trend_alignment = 'ALIGNED_BULLISH'
+            trend_message = 'Short and long-term trends are both bullish.'
+        elif short_trend in bearish_set and long_trend in bearish_set:
+            trend_alignment = 'ALIGNED_BEARISH'
+            trend_message = 'Short and long-term trends are both bearish.'
+        else:
+            trend_alignment = 'DIVERGENT'
+            trend_message = 'Short and long-term trend signals are diverging.'
+
+        if score_delta >= 10:
+            momentum_message = '1Y confidence is materially above 5Y: momentum is improving versus long-term baseline.'
+        elif score_delta <= -10:
+            momentum_message = '1Y confidence is materially below 5Y: momentum is weakening versus long-term baseline.'
+        else:
+            momentum_message = '1Y and 5Y confidence scores are broadly consistent.'
+
+        short_conf_signal = short_term.get('confidence', {}).get('signal', 'NEUTRAL')
+        long_conf_signal = long_term.get('confidence', {}).get('signal', 'NEUTRAL')
+        bullish_conf_set = {'BUY', 'STRONG_BUY'}
+
+        if (
+            trend_alignment == 'ALIGNED_BULLISH'
+            and short_conf_signal in bullish_conf_set
+            and long_conf_signal in bullish_conf_set
+        ):
+            final_signal = 'BUY'
+            final_signal_message = 'Both 1Y and 5Y are bullish: favor long setups.'
+        else:
+            final_signal = 'NEUTRAL'
+            final_signal_message = 'Timeframes are not both bullish: wait for stronger alignment.'
+
+        self.timeframe_comparison = {
+            'short_term_score': short_score,
+            'long_term_score': long_score,
+            'score_delta': score_delta,
+            'short_term_trend': short_trend,
+            'long_term_trend': long_trend,
+            'trend_alignment': trend_alignment,
+            'trend_message': trend_message,
+            'momentum_message': momentum_message,
+            'final_signal': final_signal,
+            'final_signal_message': final_signal_message
+        }
     
     def load_from_json(self):
         """Load historical stock data from JSON file"""
@@ -429,24 +532,122 @@ class TradingAnalyzer:
             return False
         
         print("\n🔄 Running technical analysis...\n")
-        
-        # Calculate all indicators
-        self.calculate_moving_averages()
-        self.detect_golden_cross()
-        self.calculate_rsi()
-        self.calculate_macd()
-        self.calculate_bollinger_bands()
-        self.analyze_volume_trend()
-        self.calculate_confidence_score()
+
+        self.timeframe_analysis = {}
+
+        # Analyze each available timeframe.
+        for timeframe_label, timeframe_data in self.datasets.items():
+            self.data = timeframe_data.copy()
+            self.analysis = {}
+            self.run_indicator_suite()
+            self.timeframe_analysis[timeframe_label] = deepcopy(self.analysis)
+
+        # Keep backward compatibility for any consumer that expects self.analysis.
+        if '1y' in self.timeframe_analysis:
+            self.analysis = deepcopy(self.timeframe_analysis['1y'])
+            self.data = self.datasets['1y']
+        elif '5y' in self.timeframe_analysis:
+            self.analysis = deepcopy(self.timeframe_analysis['5y'])
+            self.data = self.datasets['5y']
+        elif 'custom' in self.timeframe_analysis:
+            self.analysis = deepcopy(self.timeframe_analysis['custom'])
+            self.data = self.datasets['custom']
+
+        self.compare_timeframes()
         
         return True
+
+    def build_timeframe_report(self, timeframe_label: str, analysis_data: dict, timeframe_data: pd.DataFrame):
+        """Build report section for a single timeframe."""
+        current_price = timeframe_data['Close'].iloc[-1]
+
+        section = f"""
+{'='*60}
+   TIMEFRAME: {timeframe_label.upper()}
+{'='*60}
+
+Current Price: ${current_price:.2f}
+
+Confidence Score: {analysis_data['confidence']['score']}/100
+Signal: {analysis_data['confidence']['signal']}
+{analysis_data['confidence']['recommendation']}
+
+Individual Indicator Scores:
+"""
+        for indicator, score in analysis_data['confidence']['indicator_scores'].items():
+            section += f"  • {indicator}: {score}\n"
+
+        section += f"""
+
+1. MOVING AVERAGE ANALYSIS (MA50/MA200)
+   {'-'*56}
+   {analysis_data['golden_cross']['message']}
+   
+   Current Price: ${analysis_data['golden_cross']['current_price']}
+   MA50:  {analysis_data['golden_cross']['ma50'] if isinstance(analysis_data['golden_cross']['ma50'], str) else f"${analysis_data['golden_cross']['ma50']}"}
+   MA200: {analysis_data['golden_cross']['ma200'] if isinstance(analysis_data['golden_cross']['ma200'], str) else f"${analysis_data['golden_cross']['ma200']}"}
+   Score: {analysis_data['golden_cross']['score']}/100
+
+2. RSI (RELATIVE STRENGTH INDEX)
+   {'-'*56}
+   {analysis_data['rsi']['message']}
+   
+   RSI Value: {analysis_data['rsi']['value']}
+   Signal: {analysis_data['rsi']['signal']}
+   Score: {analysis_data['rsi']['score']}/100
+
+3. MACD (MOVING AVERAGE CONVERGENCE DIVERGENCE)
+   {'-'*56}
+   {analysis_data['macd']['message']}
+   
+   MACD: {analysis_data['macd']['macd']}
+   Signal Line: {analysis_data['macd']['signal_line']}
+   Histogram: {analysis_data['macd']['histogram']}
+   Score: {analysis_data['macd']['score']}/100
+
+4. BOLLINGER BANDS
+   {'-'*56}
+   {analysis_data['bollinger_bands']['message']}
+   
+   Current Price: ${analysis_data['bollinger_bands']['current_price']}
+   Upper Band: ${analysis_data['bollinger_bands']['upper_band']}
+   Middle Band: ${analysis_data['bollinger_bands']['middle_band']}
+   Lower Band: ${analysis_data['bollinger_bands']['lower_band']}
+   Position: {analysis_data['bollinger_bands']['band_position']}%
+   Score: {analysis_data['bollinger_bands']['score']}/100
+
+5. VOLUME TREND ANALYSIS
+   {'-'*56}
+   {analysis_data['volume']['message']}
+   
+   Current Volume: {analysis_data['volume']['current_volume']:,}
+   20-Day Avg: {analysis_data['volume']['avg_volume_20d']:,}
+   Volume Ratio: {analysis_data['volume']['volume_ratio']}x
+   Price Change: {analysis_data['volume']['price_change_pct']:+.2f}%
+   Score: {analysis_data['volume']['score']}/100
+"""
+        return section
     
     def generate_report(self):
         """Generate professional analysis report"""
-        if not self.analysis:
+        if not self.timeframe_analysis and not self.analysis:
             print("No analysis data available. Run analysis first.")
             return
-        
+
+        # Fallback compatibility for any path that still populates self.analysis only.
+        if not self.timeframe_analysis and self.analysis and self.data is not None:
+            self.timeframe_analysis = {'custom': deepcopy(self.analysis)}
+            self.datasets = {'custom': self.data.copy()}
+
+        timeframe_keys = []
+        if '1y' in self.timeframe_analysis:
+            timeframe_keys.append('1y')
+        if '5y' in self.timeframe_analysis:
+            timeframe_keys.append('5y')
+        for key in self.timeframe_analysis.keys():
+            if key not in timeframe_keys:
+                timeframe_keys.append(key)
+
         report = f"""
 {'='*60}
    PROFESSIONAL TECHNICAL ANALYSIS REPORT
@@ -454,74 +655,42 @@ class TradingAnalyzer:
 
 Ticker: {self.ticker}
 Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
-Period: {self.period}
-Current Price: ${self.data['Close'].iloc[-1]:.2f}
-
-{'='*60}
-   OVERALL CONFIDENCE SCORE
-{'='*60}
-
-Confidence Score: {self.analysis['confidence']['score']}/100
-Signal: {self.analysis['confidence']['signal']}
-{self.analysis['confidence']['recommendation']}
-
-Individual Indicator Scores:
 """
-        for indicator, score in self.analysis['confidence']['indicator_scores'].items():
-            report += f"  • {indicator}: {score}\n"
+
+        if '1y' in self.timeframe_analysis and '5y' in self.timeframe_analysis and self.timeframe_comparison:
+            comparison = self.timeframe_comparison
+            report += f"""
+Periods Analyzed: 1Y and 5Y
+
+{'='*60}
+    CROSS-TIMEFRAME EVALUATION (1Y vs 5Y)
+{'='*60}
+
+1Y Confidence: {comparison['short_term_score']}/100
+5Y Confidence: {comparison['long_term_score']}/100
+Delta (1Y - 5Y): {comparison['score_delta']:+.1f}
+
+1Y MA Trend: {comparison['short_term_trend']}
+5Y MA Trend: {comparison['long_term_trend']}
+Alignment: {comparison['trend_alignment']}
+Final Signal: {comparison['final_signal']}
+
+{comparison['trend_message']}
+{comparison['momentum_message']}
+{comparison['final_signal_message']}
+"""
+        else:
+            period_text = ', '.join(k.upper() for k in timeframe_keys)
+            report += f"Periods Analyzed: {period_text}\n"
+
+        for timeframe_label in timeframe_keys:
+            report += self.build_timeframe_report(
+                timeframe_label,
+                self.timeframe_analysis[timeframe_label],
+                self.datasets[timeframe_label]
+            )
         
         report += f"""
-{'='*60}
-   DETAILED INDICATOR ANALYSIS
-{'='*60}
-
-1. MOVING AVERAGE ANALYSIS (MA50/MA200)
-   {'-'*56}
-   {self.analysis['golden_cross']['message']}
-   
-   Current Price: ${self.analysis['golden_cross']['current_price']}
-   MA50:  {self.analysis['golden_cross']['ma50'] if isinstance(self.analysis['golden_cross']['ma50'], str) else f"${self.analysis['golden_cross']['ma50']}"}
-   MA200: {self.analysis['golden_cross']['ma200'] if isinstance(self.analysis['golden_cross']['ma200'], str) else f"${self.analysis['golden_cross']['ma200']}"}
-   Score: {self.analysis['golden_cross']['score']}/100
-
-2. RSI (RELATIVE STRENGTH INDEX)
-   {'-'*56}
-   {self.analysis['rsi']['message']}
-   
-   RSI Value: {self.analysis['rsi']['value']}
-   Signal: {self.analysis['rsi']['signal']}
-   Score: {self.analysis['rsi']['score']}/100
-
-3. MACD (MOVING AVERAGE CONVERGENCE DIVERGENCE)
-   {'-'*56}
-   {self.analysis['macd']['message']}
-   
-   MACD: {self.analysis['macd']['macd']}
-   Signal Line: {self.analysis['macd']['signal_line']}
-   Histogram: {self.analysis['macd']['histogram']}
-   Score: {self.analysis['macd']['score']}/100
-
-4. BOLLINGER BANDS
-   {'-'*56}
-   {self.analysis['bollinger_bands']['message']}
-   
-   Current Price: ${self.analysis['bollinger_bands']['current_price']}
-   Upper Band: ${self.analysis['bollinger_bands']['upper_band']}
-   Middle Band: ${self.analysis['bollinger_bands']['middle_band']}
-   Lower Band: ${self.analysis['bollinger_bands']['lower_band']}
-   Position: {self.analysis['bollinger_bands']['band_position']}%
-   Score: {self.analysis['bollinger_bands']['score']}/100
-
-5. VOLUME TREND ANALYSIS
-   {'-'*56}
-   {self.analysis['volume']['message']}
-   
-   Current Volume: {self.analysis['volume']['current_volume']:,}
-   20-Day Avg: {self.analysis['volume']['avg_volume_20d']:,}
-   Volume Ratio: {self.analysis['volume']['volume_ratio']}x
-   Price Change: {self.analysis['volume']['price_change_pct']:+.2f}%
-   Score: {self.analysis['volume']['score']}/100
-
 {'='*60}
    RISK DISCLAIMER
 {'='*60}
@@ -544,6 +713,7 @@ def main():
     print("="*60)
     print("\nProfessional Stock Technical Analysis Tool")
     print("Features: MA Golden Cross, RSI, MACD, Bollinger Bands, Volume Analysis")
+    print("Online mode automatically analyzes both 1Y and 5Y timeframes")
     print("\n" + "="*60 + "\n")
     
     while True:
@@ -570,7 +740,7 @@ def main():
                 print("⚠️  Please enter a valid ticker symbol.\n")
                 continue
             
-            analyzer = TradingAnalyzer(ticker=ticker, period="6mo")
+            analyzer = TradingAnalyzer(ticker=ticker)
         
         # Load from JSON file
         else:
